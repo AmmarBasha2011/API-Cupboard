@@ -118,11 +118,11 @@ Four weeks, one milestone each week. Each week ends with a working, tagged build
 - [x] Route `/<shelf>/...` to the upstream URL
 - [x] Header injection (`Bearer`, `Basic`, custom) and query injection
 - [x] SSE streaming with `FlushInterval: -1`; test with the OpenAI SDK
-- [ ] Security checks 2, 3, 4, 7, 9, 10 with tests
+- [x] Security checks 2, 3, 4, 7, 9, 10 with tests
 
 ### Week 3: UI, log and launcher (`v0.3.0`)
 
-- [ ] Embedded UI: shelf table, add/edit form, Quit button
+- [x] Embedded UI: shelf table, add/edit form, Quit button
 - [ ] Session token, confirm step for upstream URL changes (checks 5, 6)
 - [ ] Request log: last 200 requests, no secrets (check 8)
 - [ ] Launcher: start-if-not-running, then open the browser
