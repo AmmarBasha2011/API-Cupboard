@@ -6,7 +6,12 @@
 const api = "/_ui/api";
 const $ = (id) => document.getElementById(id);
 const form = $("form");
-let editing = null; // the name of the shelf in the form, or null when adding
+let editing = null; // the shelf in the form, or null when adding
+
+// cupboard serve opens the page with ?token=. Keep the token in memory only and take
+// it out of the address bar, so it does not stay in the history or get shared.
+const token = new URLSearchParams(location.search).get("token") || "";
+history.replaceState(null, "", "/");
 
 function show(text, ok) {
   const m = $("message");
@@ -19,7 +24,7 @@ function show(text, ok) {
 async function call(method, path, body) {
   const res = await fetch(api + path, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers: body === undefined ? { "X-Cupboard-Token": token } : { "X-Cupboard-Token": token, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
@@ -76,6 +81,22 @@ async function load() {
   }
 }
 
+async function loadLog() {
+  let entries;
+  try {
+    entries = await (await call("GET", "/log")).json();
+  } catch (err) {
+    show(err.message);
+    return;
+  }
+  $("log-empty").hidden = entries.length > 0;
+  $("log").replaceChildren(...entries.map((e) => {
+    const li = document.createElement("li");
+    li.textContent = [new Date(e.time).toLocaleTimeString(), e.method, e.path, e.status, e.latency_ms + " ms"].join("  ");
+    return li;
+  }));
+}
+
 function showInjectFields() {
   const inject = form.elements.inject.value;
   for (const label of form.querySelectorAll("[data-for]")) {
@@ -95,7 +116,7 @@ function reset() {
 
 function edit(s) {
   reset();
-  editing = s.name;
+  editing = s;
   const f = form.elements;
   f.name.value = s.name;
   f.name.readOnly = true; // renaming would orphan the key in the keychain
@@ -115,7 +136,7 @@ async function remove(name) {
   if (!confirm("Delete shelf " + name + " and its key? This cannot be undone.")) return;
   try {
     await call("DELETE", "/shelves/" + encodeURIComponent(name));
-    if (editing === name) reset();
+    if (editing && editing.name === name) reset();
     show("Deleted shelf " + name + ".", true);
   } catch (err) {
     show(err.message);
@@ -136,9 +157,17 @@ form.addEventListener("submit", async (e) => {
     query: inject === "query" ? f.query.value.trim() : "",
     allow_origins: f.allow_origins.value.split("\n").map((o) => o.trim()).filter(Boolean),
   };
+  if (editing && shelf.upstream !== editing.upstream) {
+    // The key goes to the new URL, so ask first. The server refuses the change without this flag.
+    // Ask before the try, so that Cancel keeps what the user typed.
+    const sure = confirm("Send the key of shelf " + editing.name + " to a new upstream URL?\n\nOld: " +
+      editing.upstream + "\nNew: " + shelf.upstream + "\n\nOnly confirm if you trust the new server.");
+    if (!sure) return;
+    shelf.confirm_upstream = true;
+  }
   try {
     if (editing) {
-      await call("PUT", "/shelves/" + encodeURIComponent(editing), shelf);
+      await call("PUT", "/shelves/" + encodeURIComponent(editing.name), shelf);
     } else {
       await call("POST", "/shelves", shelf);
     }
@@ -154,6 +183,7 @@ form.addEventListener("submit", async (e) => {
 
 form.elements.inject.addEventListener("change", showInjectFields);
 $("cancel").addEventListener("click", reset);
+$("refresh-log").addEventListener("click", loadLog);
 
 $("quit").addEventListener("click", async () => {
   if (!confirm("Stop API Cupboard? Apps that use the proxy will stop working until you start it again.")) return;
@@ -168,3 +198,4 @@ $("quit").addEventListener("click", async () => {
 
 showInjectFields();
 load();
+loadLog();

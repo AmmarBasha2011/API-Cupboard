@@ -8,14 +8,20 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/The-Pulse-Engine/API-Cupboard/internal/proxy"
+	"github.com/The-Pulse-Engine/API-Cupboard/internal/reqlog"
 	"github.com/The-Pulse-Engine/API-Cupboard/internal/store"
 	"github.com/zalando/go-keyring"
 )
 
-const page = "http://127.0.0.1:9090"
+const (
+	page  = "http://127.0.0.1:9090"
+	token = "test-token"
+)
 
 type env struct {
 	h      http.Handler
+	token  string // the token that send sends
 	path   string
 	quits  int
 	nextTo []string // paths that reached the proxy
@@ -24,15 +30,18 @@ type env struct {
 func setup(t *testing.T) *env {
 	t.Helper()
 	keyring.MockInit()
-	e := &env{path: filepath.Join(t.TempDir(), "shelves.json")}
+	e := &env{path: filepath.Join(t.TempDir(), "shelves.json"), token: token}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.nextTo = append(e.nextTo, r.URL.EscapedPath()) })
-	e.h = Handler(e.path, func() { e.quits++ }, next)
+	e.h = Handler(e.path, token, func() { e.quits++ }, &reqlog.Log{}, next)
 	return e
 }
 
-// send makes a request as the cupboard page would, from origin ("" for none).
+// send makes a request as the cupboard page would, from origin ("" for none), with e.token.
 func (e *env) send(method, target, origin, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, page+target, strings.NewReader(body))
+	if e.token != "" {
+		req.Header.Set("X-Cupboard-Token", e.token)
+	}
 	if origin != "" {
 		req.Header.Set("Origin", origin)
 	}
@@ -81,7 +90,7 @@ func TestAddEditDelete(t *testing.T) {
 	}
 
 	// An empty key keeps the key; the name comes from the path, not the body.
-	edit := `{"name":"other","key":"","upstream":"https://example.com","inject":"header","header":"x-api-key"}`
+	edit := `{"name":"other","key":"","upstream":"https://example.com","inject":"header","header":"x-api-key","confirm_upstream":true}`
 	wantStatus(t, "edit", e.send("PUT", "/_ui/api/shelves/openai", page, edit), 204)
 	wantKey(t, "openai", "sk-secret")
 	if got := e.shelves(t); len(got) != 1 || got[0].Name != "openai" || got[0].Upstream != "https://example.com" || got[0].Header != "x-api-key" {
@@ -173,5 +182,92 @@ func TestPageAndRouting(t *testing.T) {
 	}
 	if len(e.nextTo) != 5 {
 		t.Fatalf("UI paths reached the proxy: %v", e.nextTo)
+	}
+}
+
+// Every API request, reads too, needs the session token; the page itself does not.
+func TestAPINeedsTheToken(t *testing.T) {
+	e := setup(t)
+	store.PutShelf(e.path, store.Shelf{Name: "a", Upstream: "https://x.com", Inject: "bearer"}, "sk-secret", false)
+	for _, bad := range []string{"", "wrong-token", token + "x", strings.ToUpper(token)} {
+		e.token = bad
+		for _, r := range [][3]string{
+			{"GET", "/_ui/api/shelves", ""},
+			{"POST", "/_ui/api/shelves", `{"name":"b","key":"k","upstream":"https://x.com","inject":"bearer"}`},
+			{"PUT", "/_ui/api/shelves/a", `{"key":"k2","upstream":"https://x.com","inject":"bearer"}`},
+			{"DELETE", "/_ui/api/shelves/a", ""},
+			{"POST", "/_ui/api/quit", ""},
+			{"GET", "/_ui/api/log", ""},
+			{"GET", "/_ui/api/nothing", ""},
+		} {
+			rec := e.send(r[0], r[1], page, r[2])
+			wantStatus(t, r[0]+" "+r[1]+" with token "+bad, rec, 401)
+			if strings.Contains(rec.Body.String(), "x.com") {
+				t.Fatalf("a refused request got shelf data: %q", rec.Body)
+			}
+		}
+		wantStatus(t, "page with token "+bad, e.send("GET", "/", "", ""), 200)
+	}
+	// A path that is not clean must not slip past the token: the mux redirects it and runs nothing.
+	e.token = ""
+	for _, target := range []string{"/_ui/./api/quit", "/_ui//api/quit", "/_ui/x/../api/quit"} {
+		if rec := e.send("POST", target, page, ""); rec.Code < 300 || e.quits != 0 {
+			t.Errorf("POST %s without token: status %d, quits %d", target, rec.Code, e.quits)
+		}
+	}
+	if got := e.shelves(t); len(got) != 1 || e.quits != 0 {
+		t.Fatalf("a refused request changed something: %v, quits %d", got, e.quits)
+	}
+	wantKey(t, "a", "sk-secret")
+}
+
+// A script with the token still cannot skip the confirm dialog for a new upstream (security requirement 6).
+func TestUpstreamChangeNeedsConfirm(t *testing.T) {
+	e := setup(t)
+	store.PutShelf(e.path, store.Shelf{Name: "a", Upstream: "https://x.com", Inject: "bearer"}, "k", false)
+	wantStatus(t, "no confirm", e.send("PUT", "/_ui/api/shelves/a", page, `{"key":"","upstream":"https://evil.example","inject":"bearer"}`), 409)
+	wantStatus(t, "confirm false", e.send("PUT", "/_ui/api/shelves/a", page, `{"key":"","upstream":"https://evil.example","inject":"bearer","confirm_upstream":false}`), 409)
+	if got := e.shelves(t); got[0].Upstream != "https://x.com" {
+		t.Fatalf("upstream changed without confirm: %v", got)
+	}
+	// The same upstream needs no confirm, so a new key or inject rule saves at once.
+	wantStatus(t, "same upstream", e.send("PUT", "/_ui/api/shelves/a", page, `{"key":"k2","upstream":"https://x.com","inject":"bearer"}`), 204)
+	wantStatus(t, "confirm", e.send("PUT", "/_ui/api/shelves/a", page, `{"key":"","upstream":"https://y.example","inject":"bearer","confirm_upstream":true}`), 204)
+	if got := e.shelves(t); got[0].Upstream != "https://y.example" {
+		t.Fatalf("confirmed upstream not saved: %v", got)
+	}
+	wantKey(t, "a", "k2")
+}
+
+// A known key goes through the real proxy, and must not show up in the log (security requirement 8).
+func TestLogHasNoKey(t *testing.T) {
+	const secret = "sk-known-secret"
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("key") != secret {
+			t.Errorf("upstream got %q, want the key", r.URL.RawQuery)
+		}
+	}))
+	defer ts.Close()
+	load := func() ([]store.Shelf, error) {
+		return []store.Shelf{{Name: "google", Upstream: ts.URL, Inject: "query", Query: "key"}}, nil
+	}
+	h := Handler(filepath.Join(t.TempDir(), "shelves.json"), token, func() {}, &reqlog.Log{},
+		proxy.Handler(load, func(string) (string, error) { return secret, nil }, ts.Client().Transport))
+
+	// The client sends a copy of the key too, in the query and a header; the proxy replaces both.
+	req := httptest.NewRequest("GET", page+"/google/v1/models?key="+secret+"&alt=json", nil)
+	req.Header.Set("Authorization", "Bearer "+secret)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	wantStatus(t, "proxy", rec, 200)
+
+	req = httptest.NewRequest("GET", page+"/_ui/api/log", nil)
+	req.Header.Set("X-Cupboard-Token", token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	wantStatus(t, "log", rec, 200)
+	body := rec.Body.String()
+	if strings.Contains(body, secret) || !strings.Contains(body, `"shelf":"google","method":"GET","path":"/google/v1/models","status":200`) {
+		t.Fatalf("log = %s", body)
 	}
 }

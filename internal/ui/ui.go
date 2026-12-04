@@ -2,25 +2,45 @@
 package ui
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/The-Pulse-Engine/API-Cupboard/internal/reqlog"
 	"github.com/The-Pulse-Engine/API-Cupboard/internal/store"
 	"github.com/The-Pulse-Engine/API-Cupboard/web"
 )
 
 // Handler serves the page at / and the UI under /_ui/. The _ is not valid in a shelf
 // name, so the UI can never hide a shelf. Every other request goes to next, the proxy.
-// path is shelves.json, and quit stops cupboard serve.
-func Handler(path string, quit func(), next http.Handler) http.Handler {
+// path is shelves.json, token is the session token that every API request must send
+// in the X-Cupboard-Token header, and quit stops cupboard serve. Requests to next go into log.
+func Handler(path, token string, quit func(), log *reqlog.Log, next http.Handler) http.Handler {
+	next = log.Wrap(next)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, web.Files, "index.html")
 	})
 	mux.Handle("GET /_ui/", http.StripPrefix("/_ui/", http.FileServerFS(web.Files)))
-	mux.HandleFunc("GET /_ui/api/shelves", func(w http.ResponseWriter, r *http.Request) {
+
+	// The page and its files hold no secret; every API route needs the token (security requirement 5).
+	// The check sits on the routes, so it covers every path that the mux sends to one.
+	// A header, not a cookie: cookies ignore the port, so the browser would also
+	// send a cookie for 127.0.0.1:9090 to every other server on 127.0.0.1.
+	api := func(pattern string, h http.HandlerFunc) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Cupboard-Token")), []byte(token)) != 1 {
+				http.Error(w, "cupboard: no or wrong session token, open the UI with the link that cupboard serve printed", http.StatusUnauthorized)
+				return
+			}
+			h(w, r)
+		})
+	}
+	api("GET /_ui/api/", http.NotFound) // the file server never answers under api/
+	api("GET /_ui/api/shelves", func(w http.ResponseWriter, r *http.Request) {
 		shelves, err := store.LoadShelves(path)
 		if err != nil {
 			fail(w, err)
@@ -32,16 +52,20 @@ func Handler(path string, quit func(), next http.Handler) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(shelves) // Shelf has no key field, so no key is ever sent
 	})
-	mux.HandleFunc("POST /_ui/api/shelves", put(path, false))
-	mux.HandleFunc("PUT /_ui/api/shelves/{name}", put(path, true))
-	mux.HandleFunc("DELETE /_ui/api/shelves/{name}", func(w http.ResponseWriter, r *http.Request) {
+	api("GET /_ui/api/log", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(log.Entries())
+	})
+	api("POST /_ui/api/shelves", put(path, false))
+	api("PUT /_ui/api/shelves/{name}", put(path, true))
+	api("DELETE /_ui/api/shelves/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if err := store.RemoveShelf(path, r.PathValue("name")); err != nil {
 			fail(w, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /_ui/api/quit", func(w http.ResponseWriter, r *http.Request) {
+	api("POST /_ui/api/quit", func(w http.ResponseWriter, r *http.Request) {
 		// Answer first: cupboard serve waits for open requests when it stops, this one too.
 		w.WriteHeader(http.StatusNoContent)
 		quit()
@@ -71,11 +95,14 @@ func Handler(path string, quit func(), next http.Handler) http.Handler {
 }
 
 // put adds a shelf (POST) or replaces the named one (PUT). An empty key keeps the current key.
+// A new upstream URL needs confirm_upstream, so that only the page's confirm dialog can
+// send an existing key to another server (security requirement 6).
 func put(path string, replace bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			store.Shelf
-			Key string `json:"key"`
+			Key             string `json:"key"`
+			ConfirmUpstream bool   `json:"confirm_upstream"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		dec.DisallowUnknownFields()
@@ -86,6 +113,16 @@ func put(path string, replace bool) http.HandlerFunc {
 		}
 		if replace {
 			req.Name = r.PathValue("name")
+			shelves, err := store.LoadShelves(path)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			i := slices.IndexFunc(shelves, func(s store.Shelf) bool { return s.Name == req.Name })
+			if i >= 0 && shelves[i].Upstream != req.Upstream && !req.ConfirmUpstream {
+				http.Error(w, "cupboard: the upstream URL changed since the page loaded, or the change needs a confirm; reload the page and try again", http.StatusConflict)
+				return
+			}
 		}
 		if err := store.PutShelf(path, req.Shelf, req.Key, replace); err != nil {
 			fail(w, err)
