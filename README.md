@@ -17,7 +17,7 @@
 
 ---
 
-> **Status:** In development. The commands and features below are the planned design for `v1.0.0`. See [`docs/project-plan.md`](docs/project-plan.md).
+> **Status:** In development. `add`, `list`, `remove`, `run`, `serve` and the web UI work today. The desktop icon, the request log and release binaries are still to come. See [`docs/project-plan.md`](docs/project-plan.md).
 
 ## Why
 
@@ -52,7 +52,17 @@ flowchart LR
     end
 ```
 
-## Quick start (planned)
+## Install
+
+There are no release binaries yet. To build from source, install [Go](https://go.dev/dl/) 1.27 or later and run:
+
+```sh
+go install github.com/The-Pulse-Engine/API-Cupboard/cmd/cupboard@latest
+```
+
+The `cupboard` binary goes into the `bin` folder of `go env GOPATH`. On Linux, read [Platform notes](#platform-notes) first.
+
+## Quick start
 
 ### 1. Add a key
 
@@ -111,9 +121,9 @@ The proxy refuses calls from web pages (requests with an `Origin` header) with 4
 
 ### 3. Open the UI
 
-Click the API Cupboard icon. If the cupboard is not running, the icon starts it. Then it opens the UI in your browser.
+Start `cupboard serve` and open http://127.0.0.1:9090/ in your browser. A desktop icon that does both steps is planned.
 
-## Commands (planned)
+## Commands
 
 | Command | Description |
 | --- | --- |
@@ -128,7 +138,7 @@ Click the API Cupboard icon. If the cupboard is not running, the icon starts it.
 - Keys are stored in the OS keychain.
 - The proxy and UI listen only on `127.0.0.1`.
 - The proxy rejects unknown `Host` headers and browser requests, to stop DNS rebinding and malicious websites.
-- The UI needs a session token, and a change to an upstream URL needs a confirm step.
+- The UI accepts changes only from its own page. A session token and a confirm step for upstream changes are planned.
 - Keys go only to `https://` upstreams and never appear in logs.
 
 **Known limit:** any program that runs as your user account can call the proxy or `cupboard run`. API Cupboard protects your keys from your repos, logs and network. It does not protect them from malware on your machine.
@@ -137,8 +147,8 @@ To report a vulnerability, read [`SECURITY.md`](SECURITY.md).
 
 ## Platform notes
 
-- **Windows 11:** a shortcut with the icon goes on the desktop and in the Start menu.
-- **Linux:** a `.desktop` file puts the icon in your app launcher. A Secret Service provider (`gnome-keyring` or `kwallet`) must be running.
+- **Windows 11:** a shortcut with the icon on the desktop and in the Start menu is planned.
+- **Linux:** a Secret Service provider (`gnome-keyring` or `kwallet`) must be running. A `.desktop` file for your app launcher is planned.
 
 ## Out of scope
 
