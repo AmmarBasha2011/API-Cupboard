@@ -151,7 +151,14 @@ To report a vulnerability, read [`SECURITY.md`](SECURITY.md).
 ## Platform notes
 
 - **Windows 11:** a shortcut with the icon on the desktop and in the Start menu is planned.
-- **Linux:** a Secret Service provider (`gnome-keyring` or `kwallet`) must be running. A `.desktop` file for your app launcher is planned.
+- **Linux:** a Secret Service provider (`gnome-keyring` or `kwallet`) must be running. On Arch Linux, install and start `gnome-keyring` in your graphical session:
+
+  ```sh
+  sudo pacman -S --needed gnome-keyring
+  eval "$(gnome-keyring-daemon --start --components=secrets)"
+  ```
+
+  Then retry the `cupboard` command. A `.desktop` file for your app launcher is planned.
 
 ## Out of scope
 

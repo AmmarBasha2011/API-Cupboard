@@ -32,6 +32,26 @@ func TestKeys(t *testing.T) {
 	}
 }
 
+func TestMapKeyringError(t *testing.T) {
+	cause := errors.New("The name org.freedesktop.secrets was not provided by any .service files")
+	err := mapKeyringError(cause)
+	if err == nil || !strings.Contains(err.Error(), "no Secret Service found: start gnome-keyring or kwallet, see README") {
+		t.Fatalf("mapKeyringError() = %v, want actionable Secret Service message", err)
+	}
+	if !errors.Is(err, cause) {
+		t.Fatalf("mapKeyringError() = %v, want original error wrapped", err)
+	}
+
+	for _, want := range []error{keyring.ErrNotFound, errors.New("access denied")} {
+		if got := mapKeyringError(want); got != want {
+			t.Errorf("mapKeyringError(%v) = %v, want unchanged error", want, got)
+		}
+	}
+	if got := mapKeyringError(nil); got != nil {
+		t.Errorf("mapKeyringError(nil) = %v, want nil", got)
+	}
+}
+
 func TestShelves(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "shelves.json")
 	if got, err := LoadShelves(path); err != nil || got != nil {

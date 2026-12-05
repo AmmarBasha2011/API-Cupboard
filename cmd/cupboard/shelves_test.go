@@ -16,6 +16,7 @@ func setup(t *testing.T) {
 	keyring.MockInit()
 	dir := t.TempDir()
 	t.Setenv("APPDATA", dir)
+	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 }
 
