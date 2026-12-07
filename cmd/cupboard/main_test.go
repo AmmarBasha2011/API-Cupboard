@@ -28,3 +28,23 @@ func TestVersion(t *testing.T) {
 		t.Fatalf("code %d, stdout %q", code, stdout)
 	}
 }
+
+func TestResolveVersion(t *testing.T) {
+	for _, c := range []struct {
+		name, buildTime, recorded, want string
+	}{
+		{"ldflags wins", "v0.3.0", "v0.2.0", "v0.3.0"},
+		{"ldflags wins over devel", "v0.3.0", "(devel)", "v0.3.0"},
+		{"recorded version", "dev", "v0.3.0", "v0.3.0"},
+		{"recorded pseudo-version", "dev", "v0.0.0-20261207000000-abcdef123456", "v0.0.0-20261207000000-abcdef123456"},
+		{"local build", "dev", "(devel)", "dev"},
+		{"no build info", "dev", "", "dev"},
+		{"empty ldflags, recorded version", "", "v0.1.0", "v0.1.0"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := resolveVersion(c.buildTime, c.recorded); got != c.want {
+				t.Errorf("resolveVersion(%q, %q) = %q, want %q", c.buildTime, c.recorded, got, c.want)
+			}
+		})
+	}
+}
