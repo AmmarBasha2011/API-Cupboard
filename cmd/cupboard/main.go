@@ -69,7 +69,7 @@ func cli(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // resolveVersion returns the version to print. A version set at build time with
 // -ldflags "-X main.version=..." wins; otherwise the version Go recorded for the
 // main module is used, which is what "go install ...@version" stamps into the
-// binary. A local build has no module version, and reports "dev".
+// binary. With no recorded version, or "(devel)", it reports "dev".
 func resolveVersion(buildTimeVersion, recordedVersion string) string {
 	if buildTimeVersion != "" && buildTimeVersion != "dev" {
 		return buildTimeVersion
