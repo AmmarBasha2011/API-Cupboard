@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -152,5 +153,28 @@ func TestOpenServeExits(t *testing.T) {
 	err := Open(filepath.Join(t.TempDir(), "ui-link"), port)
 	if err == nil || !strings.Contains(err.Error(), "stopped right after") || len(*opened) != 0 {
 		t.Fatalf("err %v, opened %q", err, *opened)
+	}
+}
+
+// When the browser cannot be opened, the error names the ui-link file and never the link.
+func TestOpenBrowseErrorNamesLinkFile(t *testing.T) {
+	linkPath := filepath.Join(t.TempDir(), "ui-link")
+	l := listen(t)
+	link := cupboard(t, l, linkPath, "tok1")
+	oldBrowse := browse
+	browse = func(string) error { return errors.New("no browser available") }
+	t.Cleanup(func() { browse = oldBrowse })
+
+	err := Open(linkPath, l.Addr().(*net.TCPAddr).Port)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, want := range []string{"could not open the browser", "no browser available", linkPath} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("err %q does not contain %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), link) {
+		t.Fatalf("err leaks the link: %v", err)
 	}
 }

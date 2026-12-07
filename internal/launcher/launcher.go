@@ -30,7 +30,10 @@ func Open(linkPath string, port int) error {
 	if err != nil {
 		return err
 	}
-	return browse(link)
+	if err := browse(link); err != nil {
+		return fmt.Errorf("could not open the browser (%v); open the link in %s by hand", err, linkPath)
+	}
+	return nil
 }
 
 // Link is the UI link with the session token. cupboard serve writes it to ui-link,
