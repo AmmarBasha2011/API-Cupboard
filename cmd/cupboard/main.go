@@ -15,7 +15,9 @@ const usage = `usage: cupboard <command> [arguments]
 
 commands:
   add <shelf>       save a key and its shelf settings
+  install-shortcut  make a desktop and Start menu shortcut (Windows)
   list              show all shelves
+  open              open the UI in the browser, start serve first if needed
   remove <shelf>    delete a shelf and its key
   run -- <command>  start a command with the keys as env vars
   serve             start the local proxy
@@ -46,11 +48,13 @@ func cli(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 	commands := map[string]command{
-		"add":    cmdAdd,
-		"list":   cmdList,
-		"remove": cmdRemove,
-		"run":    cmdRun,
-		"serve":  cmdServe,
+		"add":              cmdAdd,
+		"install-shortcut": cmdInstallShortcut,
+		"list":             cmdList,
+		"open":             cmdOpen,
+		"remove":           cmdRemove,
+		"run":              cmdRun,
+		"serve":            cmdServe,
 	}
 	if fs.NArg() > 0 {
 		if cmd, ok := commands[fs.Arg(0)]; ok {

@@ -17,7 +17,7 @@
 
 ---
 
-> **Status:** In development. `add`, `list`, `remove`, `run`, `serve`, the web UI and its request log work today. The desktop icon and release binaries are still to come. See [`docs/project-plan.md`](docs/project-plan.md).
+> **Status:** In development. `add`, `list`, `remove`, `run`, `serve`, `open`, the web UI with its request log, and the desktop shortcut work today. Release binaries are still to come. See [`docs/project-plan.md`](docs/project-plan.md).
 
 ## Why
 
@@ -121,7 +121,7 @@ The proxy refuses calls from web pages (requests with an `Origin` header) with 4
 
 ### 3. Open the UI
 
-Start `cupboard serve` and open the link that it prints, for example `http://127.0.0.1:9090/?token=...`. The token changes each time `cupboard serve` starts. If the output goes to a file and not to a console, `cupboard serve` prints the path of the `ui-link` file instead, which holds the same link. A desktop icon that does both steps is planned.
+Start `cupboard serve` and open the link that it prints, for example `http://127.0.0.1:9090/?token=...`. The token changes each time `cupboard serve` starts. If the output goes to a file and not to a console, `cupboard serve` prints the path of the `ui-link` file instead, which holds the same link. `cupboard open` does both steps: it starts `cupboard serve` in the background if no cupboard runs on the port, then opens the link in your browser.
 
 When you change the upstream URL of a shelf, the UI asks you to confirm, because the key then goes to the new server.
 
@@ -130,7 +130,9 @@ When you change the upstream URL of a shelf, the UI asks you to confirm, because
 | Command | Description |
 | --- | --- |
 | `cupboard add <shelf>` | Add a key and its upstream settings |
+| `cupboard install-shortcut` | Make a desktop and Start menu shortcut (Windows) |
 | `cupboard list` | Show all shelves (never shows key values) |
+| `cupboard open` | Open the UI in the browser, and start `cupboard serve` first if it is not running |
 | `cupboard remove <shelf>` | Delete a shelf and its key |
 | `cupboard run -- <cmd>` | Run a command with keys as env vars |
 | `cupboard serve` | Start the proxy and the web UI |
@@ -150,15 +152,37 @@ To report a vulnerability, read [`SECURITY.md`](SECURITY.md).
 
 ## Platform notes
 
-- **Windows 11:** a shortcut with the icon on the desktop and in the Start menu is planned.
-- **Linux:** a Secret Service provider (`gnome-keyring` or `kwallet`) must be running. On Arch Linux, install and start `gnome-keyring` in your graphical session:
+### Windows 11
 
-  ```sh
-  sudo pacman -S --needed gnome-keyring
-  eval "$(gnome-keyring-daemon --start --components=secrets)"
-  ```
+Run this once to make an "API Cupboard" shortcut with the icon on the desktop and in the Start menu:
 
-  Then retry the `cupboard` command. A `.desktop` file for your app launcher is planned.
+```powershell
+cupboard install-shortcut
+```
+
+The shortcut runs `cupboard open`. If you move `cupboard.exe`, run the command again.
+
+### Linux
+
+A Secret Service provider (`gnome-keyring` or `kwallet`) must be running. On Arch Linux, install and start `gnome-keyring` in your graphical session:
+
+```sh
+sudo pacman -S --needed gnome-keyring
+eval "$(gnome-keyring-daemon --start --components=secrets)"
+```
+
+Then retry the `cupboard` command.
+
+To add API Cupboard to your app launcher (rofi, wofi or your desktop's menu), copy the shortcut and the icon from a clone of this repo:
+
+```sh
+git clone https://github.com/The-Pulse-Engine/API-Cupboard.git
+cd API-Cupboard
+install -Dm644 assets/api-cupboard.desktop ~/.local/share/applications/api-cupboard.desktop
+install -Dm644 assets/logo.png ~/.local/share/icons/hicolor/512x512/apps/api-cupboard.png
+```
+
+The `.desktop` file runs `cupboard open`, so the folder with `cupboard` (usually `~/go/bin`) must be on the `PATH` of your desktop session, not only of your shell. If it is not, change `Exec=` in the copied file to the full path.
 
 ## Out of scope
 
