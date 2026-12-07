@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -44,7 +45,7 @@ func cli(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *showVersion {
-		fmt.Fprintln(stdout, version)
+		fmt.Fprintln(stdout, resolveVersion(version, moduleVersion()))
 		return 0
 	}
 	commands := map[string]command{
@@ -63,4 +64,28 @@ func cli(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fs.Usage()
 	return 2
+}
+
+// resolveVersion returns the version to print. A version set at build time with
+// -ldflags "-X main.version=..." wins; otherwise the version Go recorded for the
+// main module is used, which is what "go install ...@version" stamps into the
+// binary. With no recorded version, or "(devel)", it reports "dev".
+func resolveVersion(buildTimeVersion, recordedVersion string) string {
+	if buildTimeVersion != "" && buildTimeVersion != "dev" {
+		return buildTimeVersion
+	}
+	if recordedVersion == "" || recordedVersion == "(devel)" {
+		return "dev"
+	}
+	return recordedVersion
+}
+
+// moduleVersion reports the version Go recorded for the main module, or "" when
+// the binary carries no build information.
+func moduleVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	return info.Main.Version
 }
